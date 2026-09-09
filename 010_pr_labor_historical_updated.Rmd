@@ -154,6 +154,18 @@ p <- ggplot() +
     aes(x = YEAR, y = adjusted_lfpr, color = "Puerto Rican"),
     size = 3 
   ) +
+    geom_text_repel(
+    data = pr_lf_rate_us,
+    aes(
+      x = YEAR,
+      y = adjusted_lfpr,
+      label = round(adjusted_lfpr, 1),
+      color = "Puerto Rican"
+    ),
+    vjust = 2,
+    size = 3.5,
+    show.legend = FALSE
+  ) +
   geom_line(
     data = lf_rate_us,
     aes(x = YEAR, y = adjusted_lfpr, color = "Total US"),
@@ -164,12 +176,29 @@ p <- ggplot() +
     aes(x = YEAR, y = adjusted_lfpr, color = "Total US"),
     size = 3
   ) +
+  geom_text_repel(
+    data = lf_rate_us,
+    aes(
+      x = YEAR,
+      y = adjusted_lfpr,
+      label = round(adjusted_lfpr, 1),
+      color = "Total US"
+  ),
+  vjust = -2,
+  size = 3.5,
+  show.legend = FALSE
+) +
   my_theme +
   # Expanded labels for clarity
   scale_color_manual(values = c("Puerto Rican" = "#d95f02", "Total US" = "#7570b3")) +
   # Appends a % sign to the y-axis values
-  scale_y_continuous(labels = function(x) paste0(x, "%")) +
-  scale_x_continuous(breaks = seq(1950, 2024, by = 10)) +
+  scale_y_continuous(
+    limits = c(40,75),
+    breaks = seq(0,100, by = 5),
+    labels = function(x) paste0(x, "%")) +
+  scale_x_continuous(
+    breaks = c(seq(1950, 2010, by = 10), 2024),
+    expand = expansion(mult = c(0.01, 0.03))) +
   labs(
     title = "Age-Adjusted Labor Force Participation Rates",
     subtitle = "Comparing Puerto Rican workers to the total US population (1950-2024)",
@@ -199,7 +228,6 @@ ggsave(
 )
 ```
 
-\
 
 ## Employment-to-populaiton Ratio adjusted
 
@@ -274,6 +302,18 @@ p <- ggplot() +
     aes(x = YEAR, y = unemp_rate, color = "Puerto Rican"),
     size = 3
   ) +
+    geom_text_repel(
+    data = pr_labfor_50_10,
+    aes(
+      x = YEAR,
+      y = unemp_rate,
+      label = round(unemp_rate, 1),
+      color = "Puerto Rican"
+    ),
+    vjust = -2,
+    size = 3.5,
+    show.legend = FALSE
+  ) +
   geom_line(
     data = us_labfor_50_10,
     aes(x = YEAR, y = unemp_rate, color = "Total US"),
@@ -283,6 +323,18 @@ p <- ggplot() +
     data = us_labfor_50_10,
     aes(x = YEAR, y = unemp_rate, color = "Total US"),
     size = 3
+  ) +
+    geom_text_repel(
+    data = us_labfor_50_10,
+    aes(
+      x = YEAR,
+      y = unemp_rate,
+      label = round(unemp_rate, 1),
+      color = "Total US"
+    ),
+    vjust = 2,
+    size = 3.5,
+    show.legend = FALSE
   ) +
   my_theme +
   scale_color_manual(values = c(
@@ -296,8 +348,13 @@ p <- ggplot() +
     y = "Unemployment Rate",
     caption = "Source: IPUMS USA, Decennial Census and ACS (1950-2024)"
   ) +
-  scale_y_continuous(labels = function(x) paste0(x, "%")) +
-  scale_x_continuous(breaks = seq(1950, 2024, by = 10)) +
+  scale_y_continuous(
+    limits = c(0,15),
+    breaks = seq(0,100, by = 5),
+    labels = function(x) paste0(x, "%")) +
+  scale_x_continuous(
+    breaks = c(seq(1950, 2010, by = 10), 2024),
+    expand = expansion(mult = c(0.01, 0.03))) +
   # Overriding my_theme defaults to make text presentation-sized
   theme(
     plot.title = element_text(size = 18, face = "bold"),
@@ -1290,7 +1347,7 @@ ggplot(
 
 ```
 
-```{r}
+```{r Move away from Manufacturing, message=FALSE, warning=}
 # 1. Prepare the data specifically for plotting
 plot_data <- ind_sector_data %>%
   filter(!ind_sector %in% c("Unclassified / NILF", "Military")) %>%
@@ -1435,7 +1492,7 @@ p <- ggplot(plot_data,
     panel.grid.minor = element_blank() # Remove minor gridlines to reduce clutter
   ) +
   labs(
-    title = "Share of the Puerto Rican workforce",
+    title = "Changes in the industrial composition of the Puerto Rican workforce",
     subtitle = "1950 to 2024",
     caption = "Source: IPUMS USA, Decennial Census and ACS (1950-2024)",
     x = NULL,
@@ -1901,39 +1958,39 @@ ggsave(
 print(p)
 ```
 
-## Updated visualizations for Wage Gap Analysis
+<!-- ## Updated visualizations for Wage Gap Analysis -->
 
-```{r Visualize wage gap as heat map, message=FALSE,warning=FALSE}
-heatmap_data <- wage_gap_ind %>%
-  mutate(
-    decade = YEAR,
-    wage_pct = wage_ratio * 100
-  )
+<!-- ```{r Visualize wage gap as heat map, message=FALSE,warning=FALSE} -->
+<!-- heatmap_data <- wage_gap_ind %>% -->
+<!--   mutate( -->
+<!--     decade = YEAR, -->
+<!--     wage_pct = wage_ratio * 100 -->
+<!--   ) -->
 
-ggplot(
-  heatmap_data,
-  aes(
-    x = factor(decade),
-    y = fct_reorder(ind_sector, wage_pct, .fun = mean),
-    fill = wage_pct
-  )
-) +
-  geom_tile(color = "white") +
-  scale_fill_gradient2(
-    midpoint = 100,
-    low = "#b2182b",
-    mid = "#f7f7f7",
-    high = "#1a9641",
-    name = "% of US Wage"
-  ) +
-  labs(
-    title = "Puerto Rican Workers Earned Less Than the US Average in Most Industries",
-    subtitle = "Industry wage parity relative to US average wage (100 = parity)",
-    x = NULL,
-    y = NULL
-  ) +
-  my_theme
-```
+<!-- ggplot( -->
+<!--   heatmap_data, -->
+<!--   aes( -->
+<!--     x = factor(decade), -->
+<!--     y = fct_reorder(ind_sector, wage_pct, .fun = mean), -->
+<!--     fill = wage_pct -->
+<!--   ) -->
+<!-- ) + -->
+<!--   geom_tile(color = "white") + -->
+<!--   scale_fill_gradient2( -->
+<!--     midpoint = 100, -->
+<!--     low = "#b2182b", -->
+<!--     mid = "#f7f7f7", -->
+<!--     high = "#1a9641", -->
+<!--     name = "% of US Wage" -->
+<!--   ) + -->
+<!--   labs( -->
+<!--     title = "Puerto Rican Workers Earned Less Than the US Average in Most Industries", -->
+<!--     subtitle = "Industry wage parity relative to US average wage (100 = parity)", -->
+<!--     x = NULL, -->
+<!--     y = NULL -->
+<!--   ) + -->
+<!--   my_theme -->
+<!-- ``` -->
 
 ```{r}
 # =====================================================
@@ -2007,10 +2064,7 @@ p <- ggplot(
   
   labs(
     title = "Puerto Rican Workers Earned Less Than the US Average in Most Industries",
-    subtitle = paste(
-      "Industry wages as a percentage of the US average.",
-      "100% indicates wage parity."
-    ),
+    subtitle = "100% indicates wage parity.",
     caption = "Source: IPUMS USA, Decennial Census and ACS (1950-2024)",
     x = NULL,
     y = NULL
@@ -2019,25 +2073,7 @@ p <- ggplot(
   my_theme +
   
   theme(
-    panel.grid = element_blank(),
-    
-    axis.text.x = element_text(
-      angle = 45,
-      hjust = 1
-    ),
-    
-    axis.text.y = element_text(size = 10),
-    
-    legend.position = "right",
-    
-    plot.title = element_text(
-      size = 18,
-      face = "bold"
-    ),
-    
-    plot.subtitle = element_text(
-      size = 12
-    )
+ legend.position = "right"
   )
 
 # -----------------------------------------
@@ -2047,8 +2083,8 @@ p <- ggplot(
 ggsave(
   filename = "figures/pr_wage_gap_heatmap.png",
   plot = p,
-  width = 11,
-  height = 7,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
   dpi = 300,
   bg = "white"
 )
@@ -3227,6 +3263,18 @@ p <- ggplot() +
     aes(x = YEAR, y = poverty_rate, color = "Puerto Rican"),
     size = 3
   ) +
+    geom_text_repel(
+    data = pr_poverty_50_24,
+    aes(
+      x = YEAR,
+      y = poverty_rate,
+      label = round(poverty_rate, 1),
+      color = "Puerto Rican"
+    ),
+    vjust = -2,
+    size = 3.5,
+    show.legend = FALSE
+  ) +
   geom_line(
     data = us_poverty_50_24,
     aes(x = YEAR, y = poverty_rate, color = "Total US"),
@@ -3236,6 +3284,18 @@ p <- ggplot() +
     data = us_poverty_50_24,
     aes(x = YEAR, y = poverty_rate, color = "Total US"),
     size = 3
+  ) +
+    geom_text_repel(
+    data = us_poverty_50_24,
+    aes(
+      x = YEAR,
+      y = poverty_rate,
+      label = round(poverty_rate, 1),
+      color = "Total US"
+    ),
+    vjust = 2,
+    size = 3.5,
+    show.legend = FALSE
   ) +
   my_theme +
   # Using the established project color palette for consistency[cite: 2]
@@ -3247,7 +3307,13 @@ p <- ggplot() +
     x = NULL,
     y = "Poverty Rate (%)"
   ) +
-  scale_x_continuous(breaks = seq(1950, 2024, by = 10)) +
+  scale_y_continuous(
+    limits = c(0,60),
+    breaks = seq(0,100, by = 10),
+    labels = function(x) paste0(x, "%")) +
+  scale_x_continuous(
+    breaks = c(seq(1950, 2010, by = 10), 2024),
+    expand = expansion(mult = c(0.03, 0.03))) +
   theme(
     plot.title = element_text(size = 18, face = "bold"),
     plot.subtitle = element_text(size = 14, color = "grey30"),

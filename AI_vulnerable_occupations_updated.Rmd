@@ -21,6 +21,290 @@ occ_labels <- ipums_val_labels(ddi, OCC2010) %>%
                          TRUE ~ lbl))
 ```
 
+## Age Adjusted Labor Force Participation Rate
+
+```{r Age adjusted calculation}
+pr_lf_rate_us <- calculate_age_adjusted_lfpr(data_acs_clean, HISPAN == 2 |
+  HISPAND == 200 |
+  ANCESTR1 == 261)
+lf_rate_us <- calculate_age_adjusted_lfpr(data_acs_clean)
+pr_labfor_50_10 <- calculate_lfpr((data_acs_clean))
+pr_poverty <- calculate_poverty_rate(data_acs_clean, pr_filter = TRUE)
+```
+
+### Visualize Age Adjusted labor force participation rate
+
+```{r Age adjusted LFPR visualization}
+
+label_data_pr <- pr_lf_rate_us %>%
+  filter(
+    YEAR %in% c(2006, 2008, 2015, 2017, 2022)
+  )
+label_data_us <- lf_rate_us %>%
+  filter(
+    YEAR %in% c(2006, 2008, 2015, 2017, 2022)
+  )
+p <- ggplot() +
+  geom_line(
+    data = pr_lf_rate_us,
+    aes(x = YEAR, y = adjusted_lfpr, color = "Puerto Rican"),
+    linewidth = 1.5 
+  ) +
+  geom_point(
+    data = pr_lf_rate_us,
+    aes(x = YEAR, y = adjusted_lfpr, color = "Puerto Rican"),
+    size = 3 
+  ) +
+  geom_text_repel(
+    data = label_data_pr,
+    aes(
+      x = YEAR,
+      y = adjusted_lfpr,
+      label = paste0(round(adjusted_lfpr, 1), "%"),
+      color = "Puerto Rican"
+    ),
+    vjust = 2.5,
+    size = 3.5,
+    show.legend = FALSE
+  ) +
+  geom_line(
+    data = lf_rate_us,
+    aes(x = YEAR, y = adjusted_lfpr, color = "Total US"),
+    linewidth = 1.5
+  ) +
+  geom_point(
+    data = lf_rate_us,
+    aes(x = YEAR, y = adjusted_lfpr, color = "Total US"),
+    size = 3
+  ) +
+  geom_text_repel(
+    data = label_data_us,
+    aes(
+      x = YEAR,
+      y = adjusted_lfpr,
+      label = paste0(round(adjusted_lfpr, 1), "%"),
+      color = "Total US"
+    ),
+    vjust = 2,
+    size = 3.5,
+    show.legend = FALSE
+  ) +
+  my_theme +
+  # Expanded labels for clarity
+  scale_color_manual(values = c("Puerto Rican" = "#d95f02", "Total US" = "#7570b3")) +
+  # Appends a % sign to the y-axis values
+  scale_y_continuous(
+    limits = c(55,75),
+    breaks = seq(0,100, by = 5),
+    labels = function(x) paste0(x, "%")) +
+  scale_x_continuous(
+    breaks = c(seq(2000, 2024, by = 5), 2024),
+    expand = expansion(mult = c(0.03, 0.03))) +
+  labs(
+    title = "Age-Adjusted Labor Force Participation Rates",
+    subtitle = "Comparing Puerto Rican workers to the total US population (2000-2024)",
+    x = NULL, # 'Year' is obvious, so we remove the label to save space
+    y = "Participation Rate",
+    caption = "Source: IPUMS USA, ACS (2001-2024)"
+  ) +
+  # Overriding my_theme defaults to make text presentation-sized
+  theme(
+    plot.title = element_text(size = 18, face = "bold"),
+    plot.subtitle = element_text(size = 14, color = "grey30"),
+    axis.text = element_text(size = 12),
+    axis.title = element_text(size = 14),
+    legend.text = element_text(size = 14),
+    plot.caption = element_text(size = 10, color = "grey50", hjust = 1)
+  )
+
+print(p)
+
+ggsave(
+  filename = "figures/age_adj_pr_lfpr_presentation_2024.png",
+  plot = p,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
+```
+
+```{r 21st cen system shocks, message=FALSE, warning=FALSE}
+# =====================================================
+# COMBINE SERIES
+# =====================================================
+
+plot_df <- pr_lf_rate_us %>%
+  select(
+    YEAR,
+    adjusted_lfpr
+  ) %>%
+  left_join(
+    pr_labfor_50_10 %>%
+      select(
+        YEAR,
+        unemp_rate
+      ),
+    by = "YEAR"
+  ) %>%
+  left_join(
+    pr_poverty %>%
+      select(
+        YEAR,
+        poverty_rate
+      ),
+    by = "YEAR"
+  )
+
+# =====================================================
+# INDEX TO YEAR 2000 = 100
+# =====================================================
+
+base_2000 <- plot_df %>%
+  filter(YEAR == 2001)
+
+plot_index <- plot_df %>%
+  mutate(
+    lfpr_index =
+      adjusted_lfpr /
+      base_2000$adjusted_lfpr * 100,
+
+    unemp_index =
+      unemp_rate /
+      base_2000$unemp_rate * 100,
+
+    poverty_index =
+      poverty_rate /
+      base_2000$poverty_rate * 100
+  ) %>%
+  select(
+    YEAR,
+    lfpr_index,
+    unemp_index,
+    poverty_index
+  ) %>%
+  pivot_longer(
+    cols = -YEAR,
+    names_to = "indicator",
+    values_to = "index_value"
+  ) %>%
+  mutate(
+    indicator = recode(
+      indicator,
+      lfpr_index = "Labor Force Participation",
+      unemp_index = "Unemployment",
+      poverty_index = "Poverty"
+    )
+  )
+
+shock_years <- tribble(
+  ~year, ~event,
+  2001, "Dot-Com\nBust",
+  2006, "PR\nRecession",
+  2008, "Great\nRecession",
+  2016, "PROMESA",
+  2017, "Irma &\nMaria",
+  2020, "COVID-19",
+  2022, "Inflation"
+) %>%
+  mutate(
+    y_pos = c(145, 135, 145, 135, 145, 135, 145)
+  )
+
+p <- ggplot(
+  plot_index,
+  aes(
+    x = YEAR,
+    y = index_value,
+    color = indicator
+  )
+) +
+
+  geom_hline(
+    yintercept = 100,
+    linetype = "dashed",
+    color = "grey40"
+  ) +
+
+  geom_vline(
+    data = shock_years,
+    aes(xintercept = year),
+    linetype = "dotted",
+    color = "firebrick",
+    alpha = .7,
+    show.legend = FALSE
+  ) +
+
+  geom_line(
+    linewidth = 1.5
+  ) +
+
+  geom_point(
+    size = 3
+  ) +
+
+  ggrepel::geom_label_repel(
+  data = shock_years,
+  aes(
+    x = year,
+    y = y_pos,
+    label = event
+  ),
+  inherit.aes = FALSE,
+  size = 3.5,
+  fontface = "bold",
+  color = "firebrick",
+  fill = "white",
+  box.padding = 0.3,
+  segment.color = "firebrick"
+) +
+
+  scale_color_manual(
+    values = c(
+      "Labor Force Participation" = "#1b9e77",
+      "Unemployment" = "#d95f02",
+      "Poverty" = "#7570b3"
+    )
+  ) +
+
+  scale_x_continuous(
+    breaks = c(
+      1950, 1960, 1970, 1980,
+      1990, 2000, 2010, 2020, 2024
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = function(x) paste0(round(x))
+  ) +
+
+  my_theme +
+
+  theme(
+    legend.title = element_blank(),
+    panel.grid.minor = element_blank()
+  ) +
+
+  labs(
+    title = "Puerto Rico's Labor Market Responded to Repeated Economic Shocks",
+    subtitle = "Labor force participation, unemployment, and poverty indexed to 2000 = 100",
+    x = NULL,
+    y = "Index (2000 = 100)",
+    caption = "Source: IPUMS USA, Decennial Census and ACS"
+  )
+
+print(p)
+
+ggsave(
+  filename = "figures/21st_shocks_presentation_2024.png",
+  plot = p,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
+```
+
 # AI Exposed Occupations Analysis
 
 ## Exposure over time (2001 to 2024)
@@ -100,14 +384,14 @@ p <- ggplot(ai_exposure_data %>% filter(ai_vuln == "AI Vulnerable"),
 
 print(p)
 
-# ggsave(
-#   filename = "figures/ai_exposure_presentation.png",
-#   plot = p,
-#   width = 10, # Width in inches (standard for 16:9 slides)
-#   height = 5.625, # Height in inches (10 / (16/9) = 5.625)
-#   dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
-#   bg = "white" # Ensures the background is solid white, not transparent
-# )
+ggsave(
+  filename = "figures/ai_exposure_presentation.png",
+  plot = p,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
 ```
 
 ## AI Vulnerable Occupation Groups trends
@@ -212,7 +496,7 @@ smoothed_data <- ai_exposure_by_occ_grp %>%
   ungroup()
 
 # 2. Plot the smoothed data
-ggplot(smoothed_data, aes(x = YEAR, color = demographic)) +
+p <- ggplot(smoothed_data, aes(x = YEAR, color = demographic)) +
   
   # The Background: Raw data plotted as thin, transparent lines
   geom_line(aes(y = pct_workers), alpha = 0.3, linewidth = 0.5) +
@@ -241,6 +525,15 @@ ggplot(smoothed_data, aes(x = YEAR, color = demographic)) +
     y = "Share of AI-Vulnerable Workforce (%)",
     color = NULL
   )
+
+ggsave(
+  filename = "figures/ai_exposure_concentration.png",
+  plot = p,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
 ```
 
 ## AI Vulnerable Occupations by Occupation Group
@@ -389,7 +682,8 @@ top_10_pr <- pr_workers_db %>%
 top_10_us <- mapped_workers_db %>%
   filter(
     YEAR == 2024,
-    ai_vuln == "AI Vulnerable"
+    ai_vuln == "AI Vulnerable",
+    OCC2010 %in% top_10_pr$OCC2010
   ) %>%
   group_by(OCC2010) %>%
   summarise(
@@ -402,14 +696,11 @@ top_10_us <- mapped_workers_db %>%
       total_workers / sum(total_workers) * 100,
     demographic = "Total US Workers"
   ) %>%
-  slice_max(
-    order_by = total_workers,
-    n = 10
-  ) %>%
   left_join(
     occ_labels,
     by = c("OCC2010" = "val")
   )
+
 
 # 3. Combine the data and lock in the sorting order
 # We want the bars sorted by the Puerto Rican highest values, not alphabetically
@@ -461,58 +752,81 @@ p_compare <- ggplot(plot_data, aes(x = pct_workers, y = lbl, fill = demographic)
 
 print(p_compare)
 
+ggsave(
+  filename = "figures/ai_exposure_top_10_occ.png",
+  plot = p_compare,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
 ```
 
 ## Demographic variations in AI vulnerable occupations
 
 ```{r Demographic difference calculation and visualization, message=FALSE, warning=FALSE}
 # Puerto Rican Data
-pr_gender_dist <- pr_workers_db %>%
+ai_demographics_pr <- pr_workers_db %>%
   filter(
-    YEAR == 2024,
-    ai_vuln == "AI Vulnerable",
-    SEX != 9,
-    OCC2010 %in% top_10_pr$OCC2010
+    ai_vuln != "Unclassified",
+    SEX != 9
   ) %>%
   mutate(
     sex_label =
       ifelse(SEX == 1, "Male", "Female")
   ) %>%
   group_by(
-    OCC2010,
-    sex_label
+    YEAR,
+    sex_label,
+    ai_vuln
   ) %>%
   summarise(
     workers = sum(PERWT, na.rm = TRUE),
     .groups = "drop"
   ) %>%
   collect() %>%
-  left_join(
-    occ_labels,
-    by = c("OCC2010" = "val")
+  group_by(
+    YEAR,
+    sex_label
   ) %>%
-  group_by(lbl) %>%
   mutate(
-    pct_gender =
-      workers / sum(workers) * 100
+    pct_workers =
+      workers / sum(workers) * 100,
+    demographic = "Puerto Rican Workers"
   ) %>%
   ungroup()
 
 # Total US Data
 ai_demographics_us <- mapped_workers_db %>%
-  filter(ai_vuln != "Unclassified", SEX != 9) %>%
-  mutate(sex_label = ifelse(SEX == 1, "Male", "Female")) %>%
-  group_by(YEAR, sex_label, ai_vuln) %>%
-  summarise(workers = sum(PERWT, na.rm = TRUE), .groups = "drop") %>%
-  collect() %>%
-  group_by(YEAR, sex_label) %>%
+  filter(
+    ai_vuln != "Unclassified",
+    SEX != 9
+  ) %>%
   mutate(
-    pct_workers = (workers / sum(workers)) * 100,
-    demographic = "Total US Workers" # Added identifier
+    sex_label =
+      ifelse(SEX == 1, "Male", "Female")
+  ) %>%
+  group_by(
+    YEAR,
+    sex_label,
+    ai_vuln
+  ) %>%
+  summarise(
+    workers = sum(PERWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  collect() %>%
+  group_by(
+    YEAR,
+    sex_label
+  ) %>%
+  mutate(
+    pct_workers =
+      workers / sum(workers) * 100,
+    demographic = "Total US Workers"
   ) %>%
   ungroup()
-
-# Combine datasets
+# Combine data sets
 ai_demographics <- bind_rows(ai_demographics_pr, ai_demographics_us)
 
 ```
@@ -561,15 +875,15 @@ p <- ggplot(
 
 print(p)
 
-# ggsave(
-#   filename = "figures/ai_exposure_gender_presentation.png",
-#   plot = p,
-#   width = 10, # Width in inches (standard for 16:9 slides)
-#   height = 5.625, # Height in inches (10 / (16/9) = 5.625)
-#   dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
-#   bg = "white" # Ensures the background is solid white, not transparent
-# )
-# 
+ggsave(
+  filename = "figures/ai_exposure_gender_presentation.png",
+  plot = p,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
+
 ```
 
 ## Top 10 industry by Sex
@@ -628,7 +942,7 @@ p_gender <- ggplot(pr_gender_dist, aes(x = pct_gender, y = lbl, fill = sex_label
     expand = c(0, 0) # Removes the blank space at the edges of the 100% bars
   ) +
   
-  theme_minimal() +
+  my_theme +
   theme(
     legend.position = "bottom",
     legend.title = element_blank(),
@@ -638,13 +952,22 @@ p_gender <- ggplot(pr_gender_dist, aes(x = pct_gender, y = lbl, fill = sex_label
   
   labs(
     title = "Gender Distribution in Top 10 AI-Vulnerable Occupations",
-    subtitle = "Male vs. Female share within each occupation for Puerto Rican Workers (2024)",
+    subtitle = "Female vs. Male share within each occupation for Puerto Rican Workers (2024)",
     x = "Share of Workers within Occupation (%)",
     y = NULL,
     caption = "Source: IPUMS USA, ACS (2024)"
   )
 
 print(p_gender)
+
+ggsave(
+  filename = "figures/ai_exposure_gender_distribution_top10.png",
+  plot = p_gender,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
 ```
 
 ## AI-Exposed Occupations Income Analysis
@@ -739,6 +1062,8 @@ wage_ratio < 0.5 |
 wage_ratio > 1.5
 )
 ```
+
+
 ```{r Summary of results, message=FALSE, warning=FALSE}
 wage_gap_exposure %>%
   summarise(
@@ -844,7 +1169,7 @@ us_income_gender <- mapped_workers_db %>%
   collect()
 ```
 
-```{r}
+```{r Calculate gender wage gap, message = FALSE, warning = FALSE}
 
 wage_gap_gender <- pr_income_gender %>%
   inner_join(
@@ -898,7 +1223,8 @@ pr_income_ai_grp <- pr_workers_db %>%
     ai_vul_grp != "Not AI Vulnerable",
     INCWAGE > 0,
     INCWAGE < 999999,
-    UHRSWORK >= 35
+    UHRSWORK >= 35,
+    WKSWORK1 >= 50
   ) %>%
   group_by(
     YEAR,
@@ -921,7 +1247,8 @@ us_income_ai_grp <- mapped_workers_db %>%
     ai_vul_grp != "Not AI Vulnerable",
     INCWAGE > 0,
     INCWAGE < 999999,
-    UHRSWORK >= 35
+    UHRSWORK >= 35,
+    WKSWORK1 >= 50
   ) %>%
   group_by(
     YEAR,
@@ -972,13 +1299,14 @@ wage_gap_ai_grp %>%
       wage_ratio > 1.5
   )
 ```
+
 ```{r}
 heatmap_df <- wage_gap_ai_grp %>%
   mutate(
     wage_parity = wage_ratio * 100
   )
 
-ggplot(
+p <- ggplot(
   heatmap_df,
   aes(
     x = factor(YEAR),
@@ -1004,6 +1332,244 @@ ggplot(
     x = NULL,
     y = NULL
   )
+
+ggsave(
+  filename = "figures/ai_wage_parity_2001_2024.png",
+  plot = p,
+  width = 10, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
+```
+
+## Wage gap by Top 10 occupation analysis
+
+```{r Top 10 occ wages, message=FALSE,warning=FALSE, message=FALSE, warning=FALSE}
+
+# =====================================================
+# TOP 10 PR AI OCCUPATIONS - WAGE ANALYSIS
+# =====================================================
+
+pr_top10_wages <- pr_workers_db %>%
+  filter(
+    OCC2010 %in% top_10_pr$OCC2010,
+    INCWAGE > 0,
+    INCWAGE < 999999,
+    UHRSWORK >= 35,
+    WKSWORK1 >= 50
+  ) %>%
+  group_by(OCC2010) %>%
+  summarise(
+    pr_avg_wage =
+      sum(INCWAGE * CPI99 * PERWT, na.rm = TRUE) /
+      sum(PERWT, na.rm = TRUE),
+
+    pr_workers = sum(PERWT, na.rm = TRUE),
+    pr_n = n(),
+    
+    .groups = "drop"
+  ) %>%
+  collect()
+
+us_top10_wages <- mapped_workers_db %>%
+  filter(
+    OCC2010 %in% top_10_pr$OCC2010,
+    INCWAGE > 0,
+    INCWAGE < 999999,
+    UHRSWORK >= 35,
+    WKSWORK1 >= 50
+  ) %>%
+  group_by(OCC2010) %>%
+  summarise(
+    us_avg_wage =
+      sum(INCWAGE * CPI99 * PERWT, na.rm = TRUE) /
+      sum(PERWT, na.rm = TRUE),
+
+    us_workers = sum(PERWT, na.rm = TRUE),
+    us_n = n(),
+
+    .groups = "drop"
+  ) %>%
+  collect()
+```
+
+```{r Create wage gap table, message=FALSE, warning=FALSE}
+top10_wage_gap <- pr_top10_wages %>%
+  inner_join(
+    us_top10_wages,
+    by = "OCC2010"
+  ) %>%
+  mutate(
+    wage_ratio = pr_avg_wage / us_avg_wage,
+    wage_gap_pct = (wage_ratio - 1) * 100
+  ) %>%
+  left_join(
+    occ_labels,
+    by = c("OCC2010" = "val")
+  ) %>%
+  arrange(wage_ratio)
+```
+
+```{r Sanity checks, message=FALSE, warning=FALSE}
+top10_wage_gap %>%
+  select(
+    lbl,
+    pr_n,
+    us_n,
+    wage_ratio
+  ) %>%
+  arrange(pr_n)
+
+top10_wage_gap %>%
+  filter(
+    wage_ratio < .5 |
+    wage_ratio > 1.5
+  )
+
+top10_wage_gap %>%
+  summarise(
+    average_ratio = mean(wage_ratio),
+    median_ratio = median(wage_ratio)
+  )
+```
+
+```{r Wage parity chart, message=FALSE,warning=FALSE}
+plot_df <- top10_wage_gap %>%
+  mutate(
+    lbl = forcats::fct_reorder(
+      lbl,
+      wage_ratio
+    )
+  )
+
+ggplot(
+  plot_df,
+  aes(
+    x = wage_ratio,
+    y = lbl
+  )
+) +
+
+  geom_vline(
+    xintercept = 1,
+    color = "red",
+    linetype = "dashed"
+  ) +
+
+  geom_col(
+    fill = "#2c3e50",
+    width = .75
+  ) +
+
+  geom_text(
+    aes(
+      label = paste0(
+        round(wage_ratio * 100),
+        "%"
+      )
+    ),
+    hjust = -0.2,
+    size = 3.5,
+    fontface = "bold"
+  ) +
+
+  scale_x_continuous(
+    labels = scales::percent_format(accuracy = 1),
+    expand = expansion(mult = c(.01, .15))
+  ) +
+
+  my_theme +
+
+  labs(
+    title = "Puerto Rican Wages in Top AI-Vulnerable Occupations",
+    subtitle = "Puerto Rican earnings relative to workers nationally within the same occupation (2024)",
+    x = "Puerto Rican Wage as a Share of US Wage",
+    y = NULL
+  )
+```
+
+```{r}
+plot_compare <- top10_wage_gap %>%
+  select(
+    lbl,
+    pr_avg_wage,
+    us_avg_wage
+  ) %>%
+  pivot_longer(
+    c(pr_avg_wage, us_avg_wage),
+    names_to = "group",
+    values_to = "avg_wage"
+  ) %>%
+mutate(
+  group = recode(
+  group,
+  pr_avg_wage = "Puerto Rican Workers",
+  us_avg_wage = "Total US Workers"
+)
+)
+
+p <- ggplot(
+plot_compare,
+aes(
+x = avg_wage,
+y = fct_reorder(lbl, avg_wage),
+fill = group
+)
+) +
+geom_col(
+position = position_dodge(width = 0.8),
+width = 0.7
+) +
+
+# Wage labels
+geom_text(
+  aes(
+    label = scales::label_dollar(
+      scale_cut = scales::cut_short_scale()
+    )(avg_wage)
+  ),
+  position = position_dodge(width = 0.8),
+  hjust = -0.15,
+  size = 3.5,
+  fontface = "bold"
+) +
+
+scale_fill_manual(
+name = "Worker Population",
+values = c(
+"Puerto Rican Workers" = "#d95f02",
+"Total US Workers" = "#7570b3"
+)
+) +
+
+scale_x_continuous(
+labels = scales::dollar_format(),
+expand = expansion(mult = c(0, 0.15))
+) +
+
+my_theme +
+
+theme(
+panel.grid.major.y = element_blank(),
+axis.text.y = element_text(size = 10)
+) +
+labs(
+  title = "Average annual wages in the top ten AI-vulnerable occupations, 2024",
+  y = NULL,
+  x = "Average Wage (1999 Dollars)",
+  caption = "Source: IPUMS USA, ACS (2024). Estimates reflect full-time, full-year workers and are weighted using person weights (PERWT)."
+)
+
+
+ggsave(
+  filename = "figures/ai_annual_wages_2024_top10.png",
+  plot = p,
+  width = 11, # Width in inches (standard for 16:9 slides)
+  height = 5.625, # Height in inches (10 / (16/9) = 5.625)
+  dpi = 300, # 300 DPI ensures it won't look pixelated on a projector
+  bg = "white" # Ensures the background is solid white, not transparent
+)
 ```
 
 
