@@ -1647,3 +1647,315 @@ ggplot(ai_exposure_by_occ_grp, aes(
     y = "Share of AI-Vulnerable Workforce (%)"
   )
 ```
+
+```{r}
+pr_occ_growth <- pr_workers_db %>%
+  group_by(
+    YEAR,
+    occ_cat1
+  ) %>%
+  summarise(
+    workers = sum(PERWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  collect()
+```
+
+```{r}
+pr_growth_summary <- pr_occ_growth %>%
+  filter(
+    YEAR %in% c(2001, 2024)
+  ) %>%
+  pivot_wider(
+    names_from = YEAR,
+    values_from = workers
+  ) %>%
+  mutate(
+    abs_growth = `2024` - `2001`,
+    
+    pct_growth =
+      (`2024` / `2001` - 1) * 100
+  ) %>%
+  arrange(desc(abs_growth))
+
+pr_growth_summary
+```
+
+```{r}
+plot_df <- pr_growth_summary %>%
+  filter(
+    occ_cat1 != "Unclassified"
+  ) %>%
+  mutate(
+    occ_cat1 =
+      forcats::fct_reorder(
+        occ_cat1,
+        abs_growth
+      )
+  )
+
+ggplot(
+  plot_df,
+  aes(
+    x = abs_growth,
+    y = occ_cat1
+  )
+) +
+  geom_col(
+    fill = "#d95f02"
+  ) +
+  
+  scale_x_continuous(
+    labels = scales::comma
+  ) +
+  
+  my_theme +
+  
+  labs(
+    title = "Where Did Puerto Rican Employment Grow?",
+    subtitle = "Change in the number of employed Puerto Rican workers, 2001-2024",
+    x = "Growth in Number of Workers",
+    y = NULL,
+    caption = "Source: IPUMS USA, ACS (2001-2024)"
+  )
+```
+
+```{r}
+pr_occ_share <- pr_workers_db %>%
+  group_by(
+    YEAR,
+    occ_cat1
+  ) %>%
+  summarise(
+    workers = sum(PERWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  collect() %>%
+  group_by(YEAR) %>%
+  mutate(
+    pct_workers =
+      workers / sum(workers) * 100
+  ) %>%
+  ungroup()
+```
+
+```{r}
+share_change <- pr_occ_share %>%
+  filter(
+    YEAR %in% c(2001, 2024)
+  ) %>%
+  select(
+    YEAR,
+    occ_cat1,
+    pct_workers
+  ) %>%
+  pivot_wider(
+    names_from = YEAR,
+    values_from = pct_workers
+  ) %>%
+  mutate(
+    share_change =
+      `2024` - `2001`
+  )
+```
+
+```{r}
+# =====================================================
+# TOP 10 OCCUPATIONS BY SEX (2024)
+# =====================================================
+
+library(tidytext)
+
+top_occ_by_sex <- pr_workers_db %>%
+  filter(
+    YEAR == 2024,
+    SEX %in% c(1, 2)
+  ) %>%
+  mutate(
+    sex_label = case_when(
+      SEX == 1 ~ "Men",
+      SEX == 2 ~ "Women"
+    )
+  ) %>%
+  group_by(
+    sex_label,
+    OCC2010,
+    ai_vuln
+  ) %>%
+  summarise(
+    workers = sum(PERWT, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  collect() %>%
+  left_join(
+    occ_labels,
+    by = c("OCC2010" = "val")
+  ) %>%
+  group_by(sex_label) %>%
+  mutate(
+    pct_workers = workers / sum(workers) * 100
+  ) %>%
+  slice_max(
+    order_by = pct_workers,
+    n = 10
+  ) %>%
+  ungroup()
+
+p <- ggplot(
+  top_occ_by_sex,
+  aes(
+    x = pct_workers,
+    y = reorder_within(
+      lbl,
+      pct_workers,
+      sex_label
+    ),
+    fill = ai_vuln
+  )
+) +
+
+  geom_col(width = 0.7) +
+
+  geom_text(
+    aes(
+      label = paste0(
+        round(pct_workers, 1),
+        "%"
+      )
+    ),
+    hjust = -0.15,
+    size = 3.5,
+    fontface = "bold"
+  ) +
+
+  facet_wrap(
+    ~ sex_label,
+    scales = "free_y"
+  ) +
+
+  scale_y_reordered() +
+
+  scale_fill_manual(
+    values = c(
+      "AI Vulnerable" = "#d95f02",
+      "Not AI Vulnerable" = "#1f78b4",
+      "Unclassified" = "grey70"
+    ),
+    name = "AI Exposure"
+  ) +
+
+  scale_x_continuous(
+    labels = function(x) paste0(round(x), "%"),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+
+  my_theme +
+
+  theme(
+    panel.grid.major.y = element_blank(),
+    strip.text = element_text(
+      size = 12,
+      face = "bold"
+    ),
+    axis.text.y = element_text(size = 9)
+  ) +
+
+  labs(
+    title = "Top Occupations Among Puerto Rican Workers by Sex",
+    subtitle = "Occupation shares among employed Puerto Rican men and women, 2024",
+    x = "Share of Each Sex's Workforce (%)",
+    y = NULL,
+    caption = "Source: IPUMS USA, ACS (2024). Estimates weighted using PERWT."
+  )
+
+print(p)
+
+```
+```{r}
+ggplot(
+  top_occ_by_sex,
+  aes(
+    x = pct_workers,
+    y = reorder_within(
+      lbl,
+      pct_workers,
+      sex_label
+    ),
+    color = ai_vuln
+  )
+) +
+  geom_point(size = 5) +
+
+  geom_text(
+    aes(
+      label = paste0(round(pct_workers,1), "%")
+    ),
+    nudge_x = 0.5,
+    size = 3
+  ) +
+
+  facet_wrap(
+    ~ sex_label,
+    scales = "free_y"
+  ) +
+
+  scale_y_reordered()
+```
+
+
+
+## Industry Share by Region
+
+```{r}
+# Map regions onto the mapped_workers_db
+mapped_workers_regions <- mapped_workers_db %>%
+  mutate(
+    region = case_when(
+      STATEFIP %in% c(9, 23, 25, 33, 44, 50) ~ "New England",
+      STATEFIP %in% c(10, 11, 24, 34, 36, 42) ~ "Mideast",
+      STATEFIP %in% c(17, 18, 26, 39, 55) ~ "Great Lakes",
+      STATEFIP %in% c(19, 20, 27, 29, 31, 38, 46) ~ "Plains",
+      STATEFIP %in% c(1, 5, 12, 13, 21, 22, 28, 37, 45, 47, 51, 54) ~ "Southeast",
+      STATEFIP %in% c(4, 35, 40, 48) ~ "Southwest",
+      STATEFIP %in% c(8, 16, 30, 49, 56) ~ "Rocky Mountain",
+      STATEFIP %in% c(2, 6, 15, 32, 41, 53) ~ "Far West",
+      TRUE ~ "Other/PR"
+    )
+  ) %>%
+  filter(region != "Other/PR")
+
+# 2. Calculate Puerto Rican Industry Share by Region
+pr_ind_share_region <- mapped_workers_regions %>%
+  # Filter for Puerto Ricans and remove Unclassified/Military
+  filter(
+    is_pr == TRUE,
+    !(ind_sector %in% c("21. Unclassified / Not in Labor Force", "20. Military"))
+  ) %>%
+  group_by(YEAR, region, ind_sector) %>%
+  summarise(workers = sum(PERWT, na.rm = TRUE), .groups = "drop") %>%
+  collect() %>%
+  # Group by Year and Region to calculate the percentage share within that specific region
+  group_by(YEAR, region) %>%
+  mutate(pct_workers = (workers / sum(workers)) * 100) %>%
+  ungroup()
+```
+
+## Occupation Share by region
+
+```{r}
+# 3. Calculate Puerto Rican AI Vulnerable Share by Region
+pr_ai_vuln_region <- mapped_workers_regions %>%
+  # Filter for Puerto Ricans and valid AI vulnerability mappings
+  filter(
+    is_pr == TRUE,
+    ai_vuln != "Unclassified"
+  ) %>%
+  group_by(YEAR, region, ai_vuln) %>%
+  summarise(workers = sum(PERWT, na.rm = TRUE), .groups = "drop") %>%
+  collect() %>%
+  # Group by Year and Region to calculate the regional percentage
+  group_by(YEAR, region) %>%
+  mutate(pct_workers = (workers / sum(workers)) * 100) %>%
+  ungroup()
+```
+
